@@ -2223,6 +2223,101 @@ body.has-passage-comparison { padding-bottom: 7rem; }
 
 </style>
   <link href="https://fonts.googleapis.com/css2?family=Source+Sans+Pro:wght@400;500;600;700&family=Source+Serif+Pro:ital,wght@0,400;0,600;1,400&family=Source+Code+Pro:wght@400&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
+  <script>
+(() => {
+  'use strict';
+  // An editorial.html visitor already has the same controls supplied by that page.
+  if (window.parent === window) return;
+  const trusted = new Set(['https://www.arriveateasterwine.com', 'https://arriveateasterwine.com']);
+  const scriptIds = ['editorial', 'navigation', 'passages', 'results', 'compact-filters'];
+  let active = false;
+  const resource = name => new URL(name, location.href).href;
+  const publishedView = () => new URL('./editorial.html', location.href);
+
+  function addFullWindowLink() {
+    const nav = document.querySelector('.fixed-nav');
+    if (!nav || nav.querySelector('.aae-open-window')) return;
+    const link = document.createElement('a');
+    link.className = 'aae-open-window';
+    link.target = '_blank';
+    link.rel = 'noopener';
+    function update() {
+      const shared = window.aaeResults?.url?.();
+      if (shared) {
+        link.href = shared;
+        link.textContent = 'Open full window';
+        return;
+      }
+      const target = publishedView();
+      const tab = document.querySelector('.tab[aria-selected="true"]');
+      if (tab?.dataset.panel) target.searchParams.set('view', tab.dataset.panel);
+      target.hash = location.hash;
+      link.href = target.href;
+      link.textContent = window.aaeResults ? 'Open full tool' : 'Open full window';
+    }
+    link.addEventListener('click', update);
+    nav.prepend(link);
+    update();
+    for (const event of ['hashchange', 'popstate']) window.addEventListener(event, update);
+    document.addEventListener('aae:results-change', update);
+    let queued = false;
+    function schedule() {
+      if (queued) return;
+      queued = true;
+      requestAnimationFrame(() => { queued = false; update(); });
+    }
+    for (const event of ['click', 'input', 'change']) document.addEventListener(event, schedule, true);
+  }
+
+  function enable() {
+    if (active) return;
+    active = true;
+    // Preserve existing shared-result links without navigating the embedded document.
+    const address = new URL(location.href);
+    if (!address.searchParams.has('design')) {
+      address.searchParams.set('design', '93a6e33');
+      history.replaceState(history.state, '', address);
+    }
+    document.documentElement.classList.add('aae-editorial');
+    const style = document.createElement('link');
+    style.id = 'easterwine-editorial-stylesheet';
+    style.rel = 'stylesheet';
+    style.href = resource('editorial.css');
+    style.setAttribute('blocking', 'render');
+    document.head.append(style);
+    for (const name of scriptIds) {
+      const preload = document.createElement('link');
+      preload.rel = 'preload';
+      preload.as = 'script';
+      preload.href = resource(name + '.js');
+      document.head.append(preload);
+    }
+    // Wait for the guide's own DOM initialization; fetch its editorial tools in parallel.
+    function attach() {
+      for (const name of scriptIds) {
+        const script = document.createElement('script');
+        script.id = 'easterwine-' + name + '-script';
+        script.src = resource(name + '.js');
+        script.async = false;
+        document.head.append(script);
+      }
+      addFullWindowLink();
+    }
+    if (document.readyState === 'loading') window.addEventListener('DOMContentLoaded', attach, {once:true});
+    else attach();
+  }
+
+  // Browsers with a suppressed referrer can also receive the host's handshake.
+  let parentOrigin = location.ancestorOrigins?.[0] || '';
+  try { if (!parentOrigin && document.referrer) parentOrigin = new URL(document.referrer).origin; } catch (_) {}
+  if (trusted.has(parentOrigin)) enable();
+  if (parentOrigin && !trusted.has(parentOrigin)) return;
+  window.addEventListener('message', event => {
+    if (event.source === window.parent && trusted.has(event.origin) && event.data?.type === 'aae-ecological-host') enable();
+  });
+  if (!active) for (const origin of trusted) window.parent.postMessage({type:'aae-ecological-ready'}, origin);
+})();
+  </script>
 </head>
 <body>
   <!-- Fixed Navigation Buttons -->
