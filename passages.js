@@ -272,6 +272,19 @@
       if (!button || !body) return;
       const id = text(entry.id || entry.entry_id);
       const title = text(entry.story_title || entry.story || 'Untitled work');
+      if (id === 'RBD-002') {
+        const actions = body.querySelector('.passage-actions');
+        if (actions && !actions.querySelector('a[data-rainbird-essay]')) {
+          const essay = document.createElement('a');
+          essay.dataset.rainbirdEssay = '';
+          essay.href = 'https://www.arriveateasterwine.com/post/rainbird-1961#viewer-pqvxq113';
+          essay.target = '_top';
+          essay.textContent = 'Hawking in “Rainbird”';
+          essay.style.color = '#43777B';
+          essay.style.textDecoration = 'none';
+          actions.append(' · ', essay);
+        }
+      }
       if (!body.id) {
         bodySequence += 1;
         body.id = 'aae-passage-body-' + bodySequence;
