@@ -108,3 +108,99 @@
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init, { once: true });
   else init();
 })();
+
+// Reading within the Wix page. The standalone document keeps its own controls.
+(() => {
+'use strict';
+if (window===parent || !window.ResizeObserver || window.aaePageReader) return;
+const origin='https://www.arriveateasterwine.com', root=document.documentElement;
+const send=(op,val)=>parent.postMessage({type:'aae-content-1',op,val},origin);
+let enabled=false, started=false, lastSize=0, pageY=0, onView, onCommand, onMode, anchor;
+const css=s=>{const style=document.createElement('style');style.textContent=s;document.head.append(style)};
+function measure(){
+  if(!enabled)return;
+  const h=Math.max(250,Math.ceil(document.body.getBoundingClientRect().height)+2);
+  if(lastSize!==h){lastSize=h;send('size',h)}
+}
+function jump(y){
+ if(enabled&&Number.isFinite(y)){measure();send('jump',Math.max(0,y))}
+}
+const api={active:()=>enabled,measure,css,jump,send,command:fn=>onCommand=fn,onView:fn=>onView=fn,onMode:fn=>onMode=fn};
+function remember(at){
+ const el=document.elementFromPoint(innerWidth*.42,at+20);
+ const row=el?.closest('.entry,.letter-section,.work-row,.completion-entry,tr,article,section,main');
+ if(row)anchor={el:row,delta:row.getBoundingClientRect().top-at};
+}
+addEventListener('scroll',()=>{if(started&&!enabled&&innerHeight<6000)remember(0)},{passive:true});
+function mode(full,y){
+ if(started&&enabled===!full)return;
+ const old=started;
+ if(old&&!full&&innerHeight<6000)remember(0);
+ if(old&&full&&y<5)anchor=null;
+ enabled=!full;lastSize=0;
+ root.classList.toggle('aaeFlow',enabled);
+ if(!started){
+   started=true;
+   css(`
+    html.aaeFlow,html.aaeFlow body{height:auto!important;min-height:0!important;max-height:none!important;scroll-behavior:auto!important;overflow-anchor:none}
+    html.aaeFlow{overflow:hidden!important;overflow:clip!important;scrollbar-width:none}
+    html.aaeFlow body{display:flow-root!important;margin-block:0!important}
+    html.aaeFlow main::after{content:none!important}
+    html.aaeFlow .entry,html.aaeFlow .letter-section{scroll-margin-top:64px}
+    html.aaeFlow :focus-visible{scroll-margin-block:64px 12px}
+   `);
+   setup(api);
+   new ResizeObserver(measure).observe(document.body);
+   document.fonts?.ready.then(measure);
+   window.addEventListener('pageshow',()=>{lastSize=0;measure()});
+ }
+ onMode?.(enabled);
+ if(enabled){window.scrollTo({top:0,behavior:'instant'});measure()}
+ if(old&&anchor?.el.isConnected){
+   const a=anchor;requestAnimationFrame(()=>{const dest=a.el.getBoundingClientRect().top+scrollY-a.delta;
+    if(enabled)jump(dest);else window.scrollTo({top:dest,behavior:'instant'})});
+ }
+}
+function start(){
+ addEventListener('message',e=>{
+  if(e.source!==parent||e.origin!==origin||e.data?.type!=='aae-layout-1')return;
+  const {op,val}=e.data;
+  if(op==='init'||op==='full'){
+    const init=!started;
+    mode(!!val.full,val.y||0);
+    if(op==='init'&&enabled){lastSize=0;measure();onCommand?.(init?'initial':'repeat',val.hash)}
+    return;
+  }
+  if(!enabled)return;
+  if(op==='view'){
+    if(!Number.isFinite(val?.y)||!Number.isFinite(val?.h))return;
+    pageY=val.y;
+    if(val.h>30)remember(pageY);
+    root.style.setProperty('--aae-y',val.y+'px');
+    root.style.setProperty('--aae-h',val.h+'px');
+    onView?.(val);
+  }else onCommand?.(op,val);
+ });
+ send('ready');
+}
+if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',start,{once:true});else start();
+function setup(api){
+ api.css(`
+ html.aaeFlow .fixed-nav{position:static;padding-block:2px}
+ html.aaeFlow .tabs.aae-disclosure-nav{position:static;padding-block:6px}
+ html.aaeFlow .discovery-modal-overlay{inset:var(--aae-y,0px) 0 auto;height:var(--aae-h,520px);padding:8px}
+ html.aaeFlow .discovery-modal{max-height:100%;overscroll-behavior:contain}
+ html.aaeFlow .photo-dialog[open]{inset:calc(var(--aae-y,0px) + 8px) 0 auto;margin:0 auto;max-height:calc(var(--aae-h,520px) - 16px)}
+ html.aaeFlow .photo-dialog .photo-image{max-height:calc(var(--aae-h,520px)*.5)}
+ html.aaeFlow .passage-comparison-tray{bottom:auto;top:calc(var(--aae-y,0px) + var(--aae-h,520px) - 12px);transform:translate(-50%,-100%)}
+ html.aaeFlow .panel :is(.entry,.entry-header,.results-context){scroll-margin-top:64px}
+ `);
+ api.command(op=>{
+   if(op==='top'){
+     api.jump(0);
+     document.querySelector('.tab[aria-selected=true]')?.focus({preventScroll:true});
+   }
+ });
+}
+
+})();
