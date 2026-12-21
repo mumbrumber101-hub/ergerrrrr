@@ -1,153 +1,163 @@
-/* Keep the original tab controls; disclose the less-used research tools. */
+/* Preserve the catalogue's buttons, native handlers, view links and history. */
 (() => {
   'use strict';
-  if (window.__aaeEcologicalNavigation) return;
 
-  function init() {
-    if (window.__aaeEcologicalNavigation) return;
-    const nav = document.querySelector('nav.tabs');
-    const primaryTab = document.getElementById('tab-passages');
-    const advancedTab = document.getElementById('tab-patterns');
-    const groupSelector = '.aae-tab-group,.aae-nav-group';
-    const primary = primaryTab && primaryTab.closest(groupSelector);
-    const advanced = advancedTab && advancedTab.closest(groupSelector);
-    if (!nav || !primary || !advanced || primary === advanced || !nav.contains(primary) || !nav.contains(advanced)) return;
-    window.__aaeEcologicalNavigation = { version: 'tools-disclosure-1' };
-
-    const groups = advanced.parentNode;
-    const details = document.createElement('details');
-    details.id = 'aae-tools-disclosure';
-    details.className = 'aae-tools-disclosure';
-    const summary = document.createElement('summary');
-    summary.id = 'aae-tools-summary';
-    summary.className = 'aae-tools-summary';
-    summary.append(document.createTextNode('Tools'));
-    const selection = document.createElement('span');
-    selection.className = 'aae-tools-selection';
-    selection.hidden = true;
-    summary.append(selection);
-    groups.insertBefore(details, advanced);
-    details.append(summary, advanced);
-    nav.setAttribute('role', 'navigation');
-    nav.setAttribute('aria-label', 'Ecological research sections');
-    nav.classList.add('aae-disclosure-nav');
-    groups.classList.add('aae-disclosure-groups');
-    primary.classList.add('aae-primary-tabs');
-    advanced.classList.add('aae-tools-tabs');
-    primary.setAttribute('role', 'tablist');
-    primary.setAttribute('aria-label', 'Browse ecological passages');
-    advanced.setAttribute('role', 'tablist');
-    advanced.setAttribute('aria-label', 'Advanced ecological tools');
-    const advancedLabel = advanced.querySelector('.aae-tab-group-label,.aae-nav-label');
-    if (advancedLabel) advancedLabel.hidden = true;
-
-    const lastFocused = new Map();
-    let activeKey = null;
-    let queued = false;
-    let requestedOpen = false;
-    const allTabs = group => [...group.querySelectorAll('[role="tab"][data-panel]')];
-    const availableTabs = (group, rendered = false) => allTabs(group).filter(tab =>
-      !tab.disabled && !tab.closest('[hidden]') &&
-      (group !== advanced || details.open) && (!rendered || tab.getClientRects().length));
-
-    function setTabStops(group) {
-      const visible = availableTabs(group);
-      const selected = visible.find(tab => tab.getAttribute('aria-selected') === 'true');
-      const remembered = lastFocused.get(group);
-      const stop = selected || (visible.includes(remembered) ? remembered : visible[0]);
-      allTabs(group).forEach(tab => {
-        const value = tab === stop ? 0 : -1;
-        if (tab.tabIndex !== value) tab.tabIndex = value;
-      });
+  function tidyWorks() {
+    const paths = document.getElementById('readingPaths');
+    const input = document.getElementById('worksSearch');
+    const count = document.getElementById('worksCount');
+    if (!paths || !count || !input) return;
+    const drawer = document.createElement('details');
+    drawer.className = 'aae-paths';
+    const title = document.createElement('summary');
+    title.textContent = 'Reading paths';
+    paths.before(drawer);
+    drawer.append(title, paths);
+    function sync() {
+      drawer.hidden = !!input.value.trim() || !paths.childElementCount;
+      if (count.textContent === '1 works') count.textContent = '1 work';
     }
-
-    function sync({ forceOpen = false, allowOpen = true } = {}) {
-      const selected = [...allTabs(primary), ...allTabs(advanced)].find(tab => tab.getAttribute('aria-selected') === 'true');
-      const key = selected ? selected.dataset.panel : '';
-      const toolSelected = !!(selected && advanced.contains(selected));
-      if (toolSelected && allowOpen && (forceOpen || key !== activeKey)) details.open = true;
-      activeKey = key;
-      const label = toolSelected ? ' · ' + selected.textContent.trim() : '';
-      if (selection.textContent !== label) selection.textContent = label;
-      if (selection.hidden === toolSelected) selection.hidden = !toolSelected;
-      if (details.classList.contains('has-active-tool') !== toolSelected) details.classList.toggle('has-active-tool', toolSelected);
-      setTabStops(primary);
-      setTabStops(advanced);
-    }
-
-    function queueSync(forceOpen = false) {
-      requestedOpen = requestedOpen || forceOpen;
-      if (queued) return;
-      queued = true;
-      queueMicrotask(() => {
-        queued = false;
-        const force = requestedOpen;
-        requestedOpen = false;
-        sync({ forceOpen: force });
-      });
-    }
-
-    function activate(tab) {
-      if (advanced.contains(tab)) details.open = true;
-      tab.click(); // The native application still owns panel changes and history.
-      sync();
-      tab.focus({ preventScroll: true });
-      tab.scrollIntoView({ block: 'nearest', inline: 'nearest' });
-    }
-
-    // Native document key handling includes every tab, including hidden Tools.
-    // Intercept only navigation keys within these two groups and activate the same buttons.
-    nav.addEventListener('keydown', event => {
-      const tab = event.target.closest('[role="tab"][data-panel]');
-      const group = tab && (primary.contains(tab) ? primary : advanced.contains(tab) ? advanced : null);
-      if (!group) return;
-      if (event.key === 'Escape' && group === advanced) {
-        event.preventDefault();
-        event.stopPropagation();
-        details.open = false;
-        summary.focus({ preventScroll: true });
-        sync({ allowOpen: false });
-        return;
-      }
-      if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
-      event.preventDefault();
-      event.stopPropagation();
-      const visible = availableTabs(group, true);
-      if (!visible.length) { summary.focus({ preventScroll: true }); return; }
-      const current = visible.indexOf(tab);
-      const index = event.key === 'Home' ? 0 : event.key === 'End' ? visible.length - 1 :
-        (current + (event.key === 'ArrowRight' ? 1 : -1) + visible.length) % visible.length;
-      activate(visible[index]);
-    }, true);
-
-    nav.addEventListener('click', event => {
-      const tab = event.target.closest('[role="tab"][data-panel]');
-      if (tab && advanced.contains(tab)) details.open = true;
-      queueSync();
-    }, true);
-    nav.addEventListener('focusin', event => {
-      const tab = event.target.closest('[role="tab"][data-panel]');
-      const group = tab && (primary.contains(tab) ? primary : advanced.contains(tab) ? advanced : null);
-      if (!group) return;
-      if (group === advanced) details.open = true;
-      lastFocused.set(group, tab);
-      setTabStops(group);
-    });
-    details.addEventListener('toggle', () => {
-      if (!details.open && advanced.contains(document.activeElement)) summary.focus({ preventScroll: true });
-      sync({ allowOpen: false });
-    });
-    const observer = new MutationObserver(() => queueSync());
-    observer.observe(nav, { attributes: true, attributeFilter: ['aria-selected'], subtree: true });
-    document.querySelectorAll('.panel').forEach(panel => observer.observe(panel, { attributes: true, attributeFilter: ['class'] }));
-    window.addEventListener('hashchange', () => queueSync(true));
-    window.addEventListener('popstate', () => queueSync(true));
-    document.addEventListener('click', event => {
-      if (event.target.closest('#backBtn')) queueSync(true);
-    }, true);
+    input.addEventListener('input', sync);
+    const observer = new MutationObserver(sync);
+    observer.observe(paths, { childList:true });
+    observer.observe(count, { childList:true });
     sync();
   }
 
-  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init, { once: true });
+  function navigation() {
+    const nav = document.querySelector('nav.tabs');
+    const groups = nav?.querySelector('.aae-nav-groups');
+    const primary = document.getElementById('tab-passages')?.closest('.aae-nav-group');
+    const more = document.getElementById('tab-patterns')?.closest('.aae-nav-group');
+    if (!groups || !primary || !more || primary === more) return;
+    const tabs = group => [...group.querySelectorAll('[role="tab"][data-panel]')];
+    // Leave any new catalogue sections accessible in Browse.
+    for (const tab of tabs(groups)) {
+      (['passages','works','compare'].includes(tab.dataset.panel) ? primary : more).append(tab);
+    }
+    nav.setAttribute('role','navigation');
+    nav.classList.add('aae-disclosure-nav');
+    groups.classList.add('aae-disclosure-groups');
+    primary.classList.add('aae-primary-tabs');
+    primary.setAttribute('role','tablist');
+    primary.setAttribute('aria-label','Main sections');
+    more.id = 'aae-browse-sections';
+    more.classList.add('aae-tools-tabs');
+    more.setAttribute('role','tablist');
+    more.setAttribute('aria-label','More ecological sections');
+    const toggle = document.createElement('button');
+    toggle.type = 'button';
+    toggle.className = 'aae-browse-button';
+    toggle.setAttribute('aria-controls', more.id);
+    toggle.textContent = 'Browse';
+    more.before(toggle);
+    const actions = document.createElement('div');
+    actions.className = 'aae-reader-actions';
+    for (const item of document.querySelectorAll('.view-controls,.fixed-nav')) actions.append(item);
+    groups.append(actions);
+    for (const [id, label] of [['backBtn','Go back'],['refreshBtn','Refresh']]) {
+      document.getElementById(id)?.setAttribute('aria-label',label);
+    }
+
+    function visible(group) {
+      return group.hidden ? [] : tabs(group).filter(t=>!t.disabled && !t.hidden);
+    }
+    function sync() {
+      const active = more.querySelector('[aria-selected="true"]');
+      const label = !active || !more.hidden ? 'Browse' : active.textContent.trim();
+      if (toggle.textContent !== label) toggle.textContent = label;
+      toggle.setAttribute('aria-label', label === 'Browse' ? label : label + ' · Browse');
+      toggle.classList.toggle('active', !!active);
+      for (const group of [primary,more]) {
+        const choices = visible(group);
+        const stop = choices.find(t => t.getAttribute('aria-selected') === 'true') || choices[0];
+        tabs(group).forEach(t=>{ t.tabIndex = t === stop ? 0 : -1; });
+      }
+    }
+    function disclose(open) {
+      toggle.setAttribute('aria-expanded',String(open));
+      more.hidden = !open;
+      sync();
+    }
+    disclose(false);
+    toggle.addEventListener('click',()=>disclose(more.hidden));
+    nav.addEventListener('keydown',event=>{
+      if (event.key === 'Escape' && !more.hidden) {
+        event.preventDefault();
+        event.stopPropagation();
+        disclose(false);
+        toggle.focus({preventScroll:true});
+        return;
+      }
+      if (event.target === toggle && event.key === 'ArrowDown') {
+        event.preventDefault();
+        disclose(true);
+        more.querySelector('[tabindex="0"]')?.focus();
+        return;
+      }
+      const tab = event.target.closest('[role="tab"][data-panel]');
+      if (!tab || !['ArrowLeft','ArrowRight','Home','End'].includes(event.key)) return;
+      // Intercept the native all-tabs handler so keyboard focus never enters a closed group.
+      event.preventDefault();
+      event.stopPropagation();
+      const choices = visible(tab.closest('.aae-nav-group'));
+      const index = event.key === 'Home' ? 0 : event.key === 'End' ? choices.length-1 :
+        (choices.indexOf(tab)+(event.key==='ArrowRight'?1:-1)+choices.length)%choices.length;
+      const next = choices[index];
+      if (next) {
+        stepping = true;
+        try { next.click(); } finally { stepping = false; }
+        next.focus({preventScroll:true});
+        next.scrollIntoView({block:'nearest',inline:'nearest'});
+      }
+    },true);
+    let stepping = false;
+    nav.addEventListener('click',event=>{
+      const tab = event.target.closest('[role="tab"][data-panel]');
+      if (!tab || stepping) return;
+      const restore = more.contains(tab) && more.contains(document.activeElement);
+      queueMicrotask(()=>{
+        disclose(false);
+        if (restore) toggle.focus({preventScroll:true});
+      });
+    },true);
+    document.addEventListener('click',event=>{
+      if (!more.hidden && !nav.contains(event.target)) disclose(false);
+    });
+    new MutationObserver(sync).observe(nav,{attributes:true,attributeFilter:['aria-selected'],subtree:true});
+  }
+
+  // The Wix toolbar owns full screen. Share the native current-results link with
+  // that toolbar, retaining the local link until the host confirms receipt.
+  function windowLink() {
+    const link = document.querySelector('.aae-open-window');
+    if (!link || window === parent) return;
+    const hosts = ['https://www.arriveateasterwine.com','https://arriveateasterwine.com'];
+    let host = location.ancestorOrigins?.[0];
+    if (!host && document.referrer) host = new URL(document.referrer).origin;
+    if (host && !hosts.includes(host)) return;
+    let last = '';
+    function send() {
+      if (link.href === last) return;
+      last = link.href;
+      parent.postMessage({type:'aae-ecological-window',url:last},host || hosts[0]);
+    }
+    window.addEventListener('message',event=>{
+      if (event.source !== parent || !hosts.includes(event.origin)) return;
+      host = event.origin;
+      if (event.data?.type === 'aae-ecological-window-mounted') link.hidden = true;
+      if (event.data?.type === 'aae-ecological-window-request') { last = ''; send(); }
+    });
+    new MutationObserver(send).observe(link,{attributes:true,attributeFilter:['href']});
+    send();
+  }
+  function init() {
+    if (window.__aaeEcologicalNavigation) return;
+    window.__aaeEcologicalNavigation = { version:'browse-2' };
+    tidyWorks();
+    navigation();
+    windowLink();
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded',init,{once:true});
   else init();
 })();

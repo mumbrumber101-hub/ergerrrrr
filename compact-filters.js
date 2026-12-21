@@ -1,111 +1,86 @@
-/* Compact passage filters reuse the native controls and their event handlers. */
+/* Keep the original passage controls and their handlers at every screen size. */
 (() => {
   'use strict';
-  if (window.__aaeCompactFilters) return;
-
   function init() {
     if (window.__aaeCompactFilters) return;
     const panel = document.getElementById('passagesPanel');
-    const toolbar = panel && panel.querySelector('.toolbar');
+    const toolbar = panel?.querySelector('.toolbar');
     const search = document.getElementById('searchInput');
     const filters = ['categorySelect', 'storySelect', 'speciesSelect'].map(id => document.getElementById(id));
     if (!toolbar || !search || filters.some(control => !control || !toolbar.contains(control))) return;
-    window.__aaeCompactFilters = { version: 'compact-filters-1' };
-
-    const details = document.createElement('details');
-    details.id = 'aae-passage-filters';
-    details.hidden = true;
-    const summary = document.createElement('summary');
-    summary.id = 'aae-filter-summary';
-    summary.textContent = 'Filters (0 active)';
-    const fields = document.createElement('div');
-    fields.className = 'aae-filter-fields';
-    details.append(summary, fields);
+    window.__aaeCompactFilters = { version: 'compact-filters-2' };
 
     const count = toolbar.querySelector('.count-display');
     const random = toolbar.querySelector('.random-discovery-btn');
     const clear = toolbar.querySelector('[data-clear-all]');
-    const actions = document.createElement('div');
-    actions.className = 'aae-passage-actions';
-    actions.hidden = true;
-    const labels = filters.map((control, index) => {
+    const copy = panel.querySelector('.aae-results-tools');
+    const scope = toolbar.querySelector('.aae-search-scope');
+    const whole = toolbar.querySelector('.aae-whole-words');
+    const details = document.createElement('details');
+    details.id = 'aae-passage-filters';
+    const summary = document.createElement('summary');
+    summary.id = 'aae-filter-summary';
+    const fields = document.createElement('div');
+    fields.className = 'aae-filter-fields';
+    details.append(summary, fields);
+    filters.forEach((control, index) => {
       const label = document.createElement('label');
       label.className = 'aae-filter-field';
       label.htmlFor = control.id;
       const caption = document.createElement('span');
       caption.textContent = ['Category', 'Work', 'Species'][index];
-      label.append(caption);
+      label.append(caption, control);
       fields.append(label);
-      return label;
     });
+    if (scope) fields.append(scope);
+    if (whole) fields.append(whole);
+    toolbar.classList.add('aae-compact-toolbar');
+    toolbar.append(...[search, details, random, copy, clear, count].filter(Boolean));
 
-    // Comment anchors restore the original desktop DOM order, including tab order.
-    const managed = [...filters, count, random, clear].filter(Boolean);
-    const anchors = new Map();
-    managed.forEach(control => {
-      const anchor = document.createComment('aae desktop position: ' + (control.id || control.className));
-      control.parentNode.insertBefore(anchor, control);
-      anchors.set(control, anchor);
-    });
-    toolbar.insertBefore(details, anchors.get(filters[0]));
-    toolbar.append(actions);
-
-    const media = window.matchMedia('(max-width: 650px)');
-    let compact = null;
-
-    function syncCount() {
-      const active = filters.filter(control => String(control.value).trim() !== '').length;
-      const text = `Filters (${active} active)`;
+    // Keep the original numeric nodes readable by the catalogue and result-link tools.
+    // Only the formatted, human-readable status is announced.
+    const visible = document.getElementById('visibleCount');
+    const total = document.getElementById('totalCount');
+    const formatter = new Intl.NumberFormat('en-US');
+    const value = node => Number(node.textContent.replace(/,/g, ''));
+    function sync() {
+      const state = typeof activeFilters === 'undefined' ? {} : activeFilters;
+      const options = filters.filter(control => control.value).length +
+        Number(scope?.querySelector('select')?.value === 'passage') +
+        Number(whole?.querySelector('input')?.checked === true);
+      const text = options ? 'Filters (' + options + ')' : 'Filters';
       if (summary.textContent !== text) summary.textContent = text;
-    }
-
-    function restore(control) {
-      const anchor = anchors.get(control);
-      if (anchor && anchor.parentNode) anchor.parentNode.insertBefore(control, anchor.nextSibling);
-    }
-
-    function applyLayout() {
-      const next = media.matches;
-      if (next === compact) { syncCount(); return; }
-      const focused = document.activeElement;
-      const focusedControl = managed.find(control => control === focused || control.contains(focused));
-      const summaryFocused = focused === summary;
-      compact = next;
-
-      if (compact) {
-        // A focused select must never disappear into a newly collapsed disclosure.
-        if (filters.includes(focusedControl)) details.open = true;
-        details.hidden = false;
-        actions.hidden = false;
-        filters.forEach((control, index) => labels[index].append(control));
-        if (count) toolbar.insertBefore(count, details);
-        if (clear) actions.append(clear);
-        if (random) actions.append(random);
-        toolbar.classList.add('aae-compact-toolbar');
-      } else {
-        managed.forEach(restore);
-        details.hidden = true;
-        actions.hidden = true;
-        toolbar.classList.remove('aae-compact-toolbar');
+      const filtered = !!(search.value.trim() || options || state.crossTag || state.verification);
+      if (count && visible && total) {
+        const found = value(visible), all = value(total);
+        const prefix = filtered || found !== all ? formatter.format(found) + ' of ' : '';
+        const message = prefix + formatter.format(all) + (all === 1 ? ' passage' : ' passages');
+        if (count.textContent !== message) count.textContent = message;
       }
-
-      if (focusedControl && focusedControl.isConnected) focusedControl.focus({ preventScroll: true });
-      else if (!compact && summaryFocused) filters[0].focus({ preventScroll: true });
-      syncCount();
+      if (clear) {
+        if (!filtered && document.activeElement === clear) search.focus({preventScroll:true});
+        clear.hidden = !filtered;
+      }
     }
-
-    filters.forEach(control => control.addEventListener('change', () => queueMicrotask(syncCount)));
-    if (clear) clear.addEventListener('click', () => queueMicrotask(syncCount));
-    // Native tag/species navigation and restored links update the same result count.
-    // Observe only its text, not the toolbar that this enhancement moves.
-    const visibleCount = document.getElementById('visibleCount');
-    if (visibleCount) new MutationObserver(syncCount).observe(visibleCount, { childList: true, characterData: true, subtree: true });
-    if (typeof media.addEventListener === 'function') media.addEventListener('change', applyLayout);
-    else media.addListener(applyLayout);
-    applyLayout();
+    if (count && visible && total) {
+      const raw = document.createElement('span');
+      raw.hidden = true;
+      raw.append(visible, total);
+      toolbar.append(raw);
+      count.setAttribute('aria-atomic', 'true');
+      new MutationObserver(sync).observe(raw, {childList:true, characterData:true, subtree:true});
+    }
+    // The native delegated Clear handler resets the query and selects. Reset the
+    // supplemental options first so it applies every change in a single pass.
+    if (clear) clear.addEventListener('click', () => {
+      window.aaePassages?.setScope('all', {apply:false});
+      window.aaePassages?.setWholeWords(false, {apply:false});
+    });
+    document.addEventListener('aae:passages-change', sync);
+    toolbar.addEventListener('change', sync);
+    sync();
   }
-
-  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init, { once: true });
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init, {once:true});
   else init();
 })();
 

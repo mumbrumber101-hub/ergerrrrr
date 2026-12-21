@@ -223,7 +223,8 @@
       schedule();
     }, true);
     document.addEventListener('change', event => {
-      if (event.target.matches('#searchInput,#categorySelect,#storySelect,#speciesSelect,#verificationSelect,#aae-search-scope,#aae-whole-words')) pendingInput = true;
+      // Search applies on input. Its later blur/change event starts no new render.
+      if (event.target.matches('#categorySelect,#storySelect,#speciesSelect,#verificationSelect,#aae-search-scope,#aae-whole-words')) pendingInput = true;
       schedule();
     }, true);
     // The native Reading view listener holds its original function reference, so a
