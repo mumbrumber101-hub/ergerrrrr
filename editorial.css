@@ -384,6 +384,11 @@ html.aaeFlow .aae-window-slot{padding-right:108px}
 .pagination.aae-passage-pages>button:enabled:hover{background:var(--highlight);color:var(--accent-dark)}
 html.aaeFlow .panel :has(>.pagination>[data-results-page],>.pagination>[data-list-page]){scroll-margin-top:60px}
 
+/* Keep the live count available to screen readers when the pager shows the total. */
+#passagesPanel:has(>#entriesContainer>.aae-passage-pages:not([hidden])) .aae-compact-toolbar>.count-display{
+  position:absolute;width:1px;height:1px;margin:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap
+}
+
 /* Active passage filters can be removed without reopening the field list. */
 #passagesPanel .aae-active-filters:not([hidden]){
   display:flex;flex:1 1 100%;flex-wrap:wrap;gap:4px 8px;min-width:0
