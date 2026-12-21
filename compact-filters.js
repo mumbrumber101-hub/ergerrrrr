@@ -173,7 +173,9 @@ function setup(api){
  api.command(op=>{
    if(op==='top'){
      api.jump(0);
-     document.querySelector('.tab[aria-selected=true]')?.focus({preventScroll:true});
+     const search = document.querySelector('.panel.active .toolbar input[type=search],.panel.active .toolbar input[type=text]');
+     const target = search?.getClientRects().length ? search : document.querySelector('.tab[aria-selected=true]');
+     target?.focus({preventScroll:true});
    }
  });
 }

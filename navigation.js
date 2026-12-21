@@ -7,6 +7,16 @@
     const input = document.getElementById('worksSearch');
     const count = document.getElementById('worksCount');
     if (!paths || !count || !input) return;
+    const grid = document.getElementById('worksGrid');
+    if (grid) {
+      function labelPassages() {
+        for (const link of grid.querySelectorAll('button[data-work-link]')) {
+          if (link.textContent.trim() === '1 passages') link.textContent = '1 passage';
+        }
+      }
+      labelPassages();
+      new MutationObserver(labelPassages).observe(grid, { childList:true });
+    }
     const drawer = document.createElement('details');
     drawer.className = 'aae-paths';
     const title = document.createElement('summary');
@@ -136,6 +146,40 @@
     let host = location.ancestorOrigins?.[0];
     if (!host && document.referrer) host = new URL(document.referrer).origin;
     if (host && !hosts.includes(host)) return;
+    // Reserve room for the host's native Window menu. Keep the original toolbar
+    // until both the reader and this version of the host are present.
+    let tracking = false;
+    function matchToolbar() {
+      const actions = document.querySelector('.aae-reader-actions');
+      const nav = actions?.closest('nav');
+      if (tracking || !nav || !window.ResizeObserver) return;
+      tracking = true;
+      actions.classList.add('aae-window-slot');
+      let pending = false;
+      function measure() {
+        pending = false;
+        if (!document.documentElement.classList.contains('aaeFlow')) return;
+        const row = actions.getBoundingClientRect();
+        const search = document.querySelector('.panel.active .toolbar input[type=search],.panel.active .toolbar input[type=text]');
+        const top = Math.max(0,Math.round(row.top+(row.height-44)/2));
+        const end = Math.ceil(Math.max(nav.getBoundingClientRect().bottom,search?.getBoundingClientRect().bottom || 0));
+        parent.postMessage({type:'aae-ecological-rail',top,end},host);
+      }
+      const schedule = () => {
+        if (!pending) { pending=true; requestAnimationFrame(measure); }
+      };
+      const resize = new ResizeObserver(schedule);
+      resize.observe(actions);
+      resize.observe(nav);
+      document.querySelectorAll('.panel .toolbar').forEach(element=>resize.observe(element));
+      const changed = new MutationObserver(schedule);
+      for (const node of [document.documentElement,...document.querySelectorAll('.panel')]) {
+        changed.observe(node,{attributes:true,attributeFilter:['class']});
+      }
+      addEventListener('resize',schedule);
+      addEventListener('pageshow',schedule);
+      schedule();
+    }
     let last = '';
     function send() {
       if (link.href === last) return;
@@ -145,7 +189,10 @@
     window.addEventListener('message',event=>{
       if (event.source !== parent || !hosts.includes(event.origin)) return;
       host = event.origin;
-      if (event.data?.type === 'aae-ecological-window-mounted') link.hidden = true;
+      if (event.data?.type === 'aae-ecological-window-mounted') {
+        link.hidden = true;
+        if (event.data.inline) matchToolbar();
+      }
       if (event.data?.type === 'aae-ecological-window-request') { last = ''; send(); }
     });
     new MutationObserver(send).observe(link,{attributes:true,attributeFilter:['href']});

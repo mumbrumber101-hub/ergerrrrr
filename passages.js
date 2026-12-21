@@ -409,3 +409,83 @@
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init, { once: true });
   else init();
 })();
+
+/* Reading view uses the same articles, native controls, and work-history links.
+ * Group only adjacent excerpts from the same work and part, within each page. */
+(() => {
+  'use strict';
+  const selector = 'article.entry[data-entry-id]';
+  function arrange(list) {
+    const page = list.querySelector(':scope > .pagination span');
+    const first = page?.textContent.match(/passages\s+([\d,]+)/i)?.[1];
+    let position = first ? Number(first.replaceAll(',', '')) : 1;
+    let previous = null;
+    for (const row of list.children) {
+      if (!row.matches(selector)) { previous = null; continue; }
+      const header = row.querySelector('.entry-header');
+      const title = header?.querySelector('.entry-story');
+      const toggle = header?.querySelector('[data-toggle-entry]');
+      const tools = row.querySelector('.entry-body .entry-tool-actions');
+      if (!title || !toggle || !tools) { previous = null; continue; }
+      const key = JSON.stringify([title.textContent, title.getAttribute('href')]);
+      const group = title.parentElement;
+      const id = row.dataset.entryId;
+      row.classList.add('aae-excerpt');
+      row.classList.toggle('aae-work-start', key !== previous);
+      group.setAttribute('role','heading');
+      group.setAttribute('aria-level','2');
+      row.setAttribute('aria-label',title.textContent.trim() + ', ' + id);
+      previous = key;
+      let number = toggle.querySelector('.aae-ordinal');
+      if (!number) {
+        number = document.createElement('span');
+        number.className = 'aae-ordinal';
+        number.setAttribute('aria-hidden','true');
+        toggle.prepend(number);
+      }
+      number.textContent = String(position++);
+      toggle.title = id + ' · Expand or collapse passage';
+      if (!tools.closest('.aae-excerpt-tools')) {
+        const menu = document.createElement('details');
+        menu.className = 'aae-excerpt-tools';
+        const summary = document.createElement('summary');
+        summary.textContent = '···';
+        summary.setAttribute('aria-label','Passage tools for ' + id);
+        summary.title = 'Save to notebook or compare';
+        menu.addEventListener('keydown',event=>{
+          if (event.key !== 'Escape' || !menu.open) return;
+          event.preventDefault();
+          event.stopPropagation();
+          menu.open = false;
+          summary.focus({preventScroll:true});
+        });
+        tools.before(menu);
+        menu.append(summary, tools);
+      }
+    }
+  }
+
+  function start() {
+    const reading = () => document.body.classList.contains('passages-only');
+    const groups = new Set();
+    function visit(node) {
+      if (node.nodeType !== 1) return;
+      if (node.matches(selector)) groups.add(node.parentElement);
+      else node.querySelectorAll(selector).forEach(a=>groups.add(a.parentElement));
+    }
+    function flush() {
+      for (const list of groups) if (list?.isConnected && list.closest('.panel')) arrange(list);
+      groups.clear();
+    }
+    if (reading()) { visit(document.body); flush(); }
+    new MutationObserver(changes=>{
+      if (!reading()) return;
+      for (const change of changes) {
+        for (const node of change.addedNodes) visit(node);
+      }
+      flush();
+    }).observe(document.body,{childList:true,subtree:true});
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded',start,{once:true});
+  else start();
+})();
