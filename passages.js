@@ -266,10 +266,98 @@
       return typeof window.normalizeEntry === 'function' ? window.normalizeEntry(entry) : entry;
     }
 
+    // Cite the catalogue record, whose identifier is independent of result order.
+    // Keep the native title typography and distinguish epigraphs and publisher copy.
+    function citationFor(article) {
+      const id = article.dataset.entryId;
+      const label = article.querySelector('.entry-header .entry-story');
+      const kind = article.querySelector('.source-kind')?.textContent.trim();
+      const ref = document.createElement('span');
+      const title = document.createElement(label.querySelector('i,em') ? 'i' : 'span');
+      title.textContent = label.textContent.trim();
+      const lead = kind === 'Epigraph' ? 'Epigraph to ' :
+        kind === 'Publisher’s description' ? 'Publisher’s description of ' : 'Lafferty, ';
+      const quoted = title.textContent.endsWith('”');
+      if (quoted) title.textContent = title.textContent.replace(/”$/, ',”');
+      const catalogue = document.createElement('i');
+      catalogue.textContent = 'Ecological Lafferty';
+      const link = document.createElement('a');
+      link.href = 'https://www.arriveateasterwine.com/ecological#passage=' + encodeURIComponent(id);
+      link.textContent = link.href;
+      ref.append(lead, title, quoted ? ' ' : ', ', catalogue, ', passage ' + id + ', ', link, '.');
+      return ref;
+    }
+
+    async function copyReference(button) {
+      const article = button.closest('article.entry');
+      const ref = citationFor(article);
+      const text = ref.textContent;
+      const html = ref.outerHTML;
+      const group = button.closest('.entry-tool-actions');
+      const status = group.querySelector('.aae-citation-status');
+      group.querySelector('.aae-citation-fallback')?.remove();
+      let copied = false;
+      try {
+        if (navigator.clipboard?.write && window.ClipboardItem) {
+          await navigator.clipboard.write([new ClipboardItem({
+            'text/plain':new Blob([text],{type:'text/plain'}),
+            'text/html':new Blob([html],{type:'text/html'})
+          })]);
+        } else {
+          await navigator.clipboard.writeText(text);
+        }
+        copied = true;
+      } catch (_) {
+        // Cross-origin frames may lack Clipboard API permission. Use a user-initiated
+        // copy event, or expose the selected citation if copying is unavailable.
+        if (!group.isConnected) return;
+        const field = document.createElement('textarea');
+        field.className = 'aae-citation-fallback';
+        field.setAttribute('aria-label','Citation for ' + article.dataset.entryId);
+        field.readOnly = true;
+        field.rows = 4;
+        field.value = text;
+        group.append(field);
+        field.focus({preventScroll:true});
+        field.select();
+        function transfer(event) {
+          if (!event.clipboardData) return;
+          event.clipboardData.setData('text/plain',text);
+          event.clipboardData.setData('text/html',html);
+          event.preventDefault();
+        }
+        document.addEventListener('copy',transfer);
+        try { copied = document.execCommand('copy'); } catch (_) {}
+        finally { document.removeEventListener('copy',transfer); }
+        if (copied) { field.remove(); button.focus({preventScroll:true}); }
+      }
+      status.textContent = copied ? 'Citation copied.' : 'Copy the selected citation below.';
+      clearTimeout(status.clearTimer);
+      if (copied) status.clearTimer = setTimeout(()=>{ status.textContent = ''; },3200);
+    }
+    document.addEventListener('click',event=>{
+      const button = event.target.closest('button.aae-copy-citation');
+      if (button) copyReference(button);
+    });
+
+    function attachCitation(body) {
+      const tools = body.querySelector('.entry-tool-actions');
+      if (!tools || tools.querySelector('.aae-copy-citation')) return;
+      const button = document.createElement('button');
+      button.className = 'aae-copy-citation';
+      button.type = 'button';
+      button.textContent = 'Copy citation';
+      const status = document.createElement('span');
+      status.className = 'aae-citation-status';
+      status.setAttribute('role','status');
+      tools.append(button,status);
+    }
+
     function updateToggle(article, entry) {
       const button = article.querySelector('[data-toggle-entry]');
       const body = article.querySelector('.entry-body');
       if (!button || !body) return;
+      attachCitation(body);
       const id = text(entry.id || entry.entry_id);
       const title = text(entry.story_title || entry.story || 'Untitled work');
       if (id === 'RBD-002') {
@@ -451,7 +539,7 @@
         const summary = document.createElement('summary');
         summary.textContent = '···';
         summary.setAttribute('aria-label','Passage tools for ' + id);
-        summary.title = 'Save to notebook or compare';
+        summary.title = 'Save to notebook, compare, or copy citation';
         menu.addEventListener('keydown',event=>{
           if (event.key !== 'Escape' || !menu.open) return;
           event.preventDefault();
@@ -488,4 +576,70 @@
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded',start,{once:true});
   else start();
+})();
+
+/* Format native passage pagers in place, including sub-index result lists. */
+(() => {
+  'use strict';
+  const buttons = 'button[data-results-page],button[data-list-page]';
+  const format = new Intl.NumberFormat('en-US');
+  function compact(bar) {
+    if (bar.classList.contains('aae-passage-pages')) return;
+    const [prev, next] = bar.querySelectorAll(buttons);
+    const range = bar.querySelector(':scope > span');
+    if (!prev || !next || !range) return;
+    const bounds = range.textContent.match(/passages\s+([\d,]+)\s*[–-]\s*([\d,]+)/i);
+    if (!bounds) return;
+    const start = Number(bounds[1].replaceAll(',',''));
+    const end = Number(bounds[2].replaceAll(',',''));
+    const total = prev.dataset.listId
+      ? (typeof uiEntryLists !== 'undefined' && uiEntryLists.get(prev.dataset.listId)?.entries.length)
+      : Number(document.getElementById('visibleCount')?.textContent.replaceAll(',',''));
+    if (!Number.isInteger(total) || total < end) return;
+
+    bar.classList.add('aae-passage-pages');
+    bar.setAttribute('role','group');
+    // Keep the noun for assistive technology and the Reading view ordinal parser.
+    const noun = document.createElement('span');
+    noun.className = 'sr-only';
+    noun.textContent = 'Passages ';
+    range.replaceChildren(noun, format.format(start) + '–' + format.format(end) + ' of ' + format.format(total));
+    const index = [...bar.parentElement.querySelectorAll(':scope > .pagination')].indexOf(bar);
+    range.id = 'aae-range-' + bar.parentElement.id + '-' + index;
+    for (const [button, name, arrow] of [[prev,'Previous','←'],[next,'Next','→']]) {
+      button.textContent = arrow;
+      button.title = name + ' page';
+      button.setAttribute('aria-label',name);
+      button.setAttribute('aria-describedby',range.id);
+    }
+  }
+
+  function init() {
+    document.querySelectorAll('.pagination').forEach(compact);
+    new MutationObserver(changes=>{
+      for (const change of changes) {
+        for (const node of change.addedNodes) {
+          if (node.nodeType === 1 && node.matches('.pagination')) compact(node);
+        }
+      }
+    }).observe(document.body,{childList:true,subtree:true});
+    // The native handler replaces both pagers and scrolls to the first one.
+    document.addEventListener('click',event=>{
+      const button = event.target.closest(buttons);
+      const bar = button?.closest('.aae-passage-pages');
+      if (!bar) return;
+      const list = bar.parentElement;
+      const side = button === bar.firstElementChild ? 0 : 1;
+      requestAnimationFrame(()=>{
+        if (bar.isConnected || !list.isConnected) return;
+        const top = list.querySelector(':scope > .aae-passage-pages');
+        const pair = top?.querySelectorAll(buttons);
+        if (!pair?.length || document.activeElement !== document.body) return;
+        const focus = pair[side]?.disabled ? pair[1-side] : pair[side];
+        focus?.focus({preventScroll:true});
+      });
+    },true);
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded',init,{once:true});
+  else init();
 })();

@@ -8,7 +8,7 @@
     const search = document.getElementById('searchInput');
     const filters = ['categorySelect', 'storySelect', 'speciesSelect'].map(id => document.getElementById(id));
     if (!toolbar || !search || filters.some(control => !control || !toolbar.contains(control))) return;
-    window.__aaeCompactFilters = { version: 'compact-filters-2' };
+    window.__aaeCompactFilters = { version: 'compact-filters-3' };
 
     const count = toolbar.querySelector('.count-display');
     const random = toolbar.querySelector('.random-discovery-btn');
@@ -20,6 +20,7 @@
     details.id = 'aae-passage-filters';
     const summary = document.createElement('summary');
     summary.id = 'aae-filter-summary';
+    summary.textContent = 'Filters';
     const fields = document.createElement('div');
     fields.className = 'aae-filter-fields';
     details.append(summary, fields);
@@ -35,7 +36,71 @@
     if (scope) fields.append(scope);
     if (whole) fields.append(whole);
     toolbar.classList.add('aae-compact-toolbar');
-    toolbar.append(...[search, details, random, copy, clear, count].filter(Boolean));
+    const active = document.createElement('div');
+    active.className = 'aae-active-filters';
+    active.setAttribute('role', 'group');
+    active.setAttribute('aria-label', 'Active filters');
+    toolbar.append(...[search, details, random, copy, clear, count, active].filter(Boolean));
+
+    function removeFilter(key) {
+      if (key === 'scope') return window.aaePassages.setScope('all');
+      if (key === 'whole') return window.aaePassages.setWholeWords(false);
+      if (key === 'story' && new URLSearchParams(location.hash.slice(1)).has('work')) {
+        history.replaceState(history.state, '', location.pathname + location.search);
+      }
+      activeFilters[key] = '';
+      if (key === 'crossTag') activeFilters.tagType = '';
+      // A single native render resets pagination, updates the selects and rebuilds the shared URL.
+      applyFilters();
+    }
+
+    let previous;
+    function showFilters(state) {
+      const labels = [];
+      const entries = document.getElementById('entriesContainer');
+      const bar = entries?.querySelector(':scope > .tag-filter-bar');
+      // A pattern or linked passage can temporarily replace filtered results.
+      // Leave its own notice intact. Only hide a tag bar when its control is here.
+      const pattern = bar && !bar.querySelector('[data-clear-tag]');
+      if (!pattern && !entries?.querySelector(':scope > .single-entry-notice')) {
+        ['category', 'story', 'species'].forEach((key, i) => {
+          const option = filters[i].selectedOptions[0];
+          if (state[key]) labels.push([key, ['category filter', 'work filter', 'species filter'][i],
+            option?.value ? option.label : state[key]]);
+        });
+        if (state.crossTag) {
+          const type = state.tagType === 'cross' ? 'Cross-tag' : state.tagType === 'keyword' ? 'Keyword' : 'Species tag';
+          labels.push(['crossTag', 'tag', type + ' · ' + state.crossTag]);
+          if (bar) bar.hidden = true;
+        }
+        if (state.verification) labels.push(['verification', 'verification', 'Source · ' + state.verification]);
+        if (scope?.querySelector('select')?.value === 'passage') labels.push(['scope', 'search scope', 'Passage text']);
+        if (whole?.querySelector('input')?.checked) labels.push(['whole', 'search option', 'Whole words']);
+      }
+      // Do not replace focused controls as readers type, paginate, or switch views.
+      const signature = JSON.stringify(labels);
+      if (previous !== signature) {
+        previous = signature;
+        active.hidden = !labels.length;
+        active.replaceChildren(...labels.map(([key, kind, text], index) => {
+          const button = document.createElement('button');
+          button.type = 'button';
+          button.textContent = text;
+          button.setAttribute('aria-label', 'Remove ' + kind + ' ' + text);
+          const close = document.createElement('span');
+          close.textContent = '×';
+          close.setAttribute('aria-hidden', 'true');
+          button.append(close);
+          button.addEventListener('click', () => {
+            removeFilter(key);
+            const next = active.children[index] || active.lastElementChild || summary;
+            next.focus({preventScroll:true});
+          });
+          return button;
+        }));
+      }
+      return labels.length;
+    }
 
     // Keep the original numeric nodes readable by the catalogue and result-link tools.
     // Only the formatted, human-readable status is announced.
@@ -45,12 +110,8 @@
     const value = node => Number(node.textContent.replace(/,/g, ''));
     function sync() {
       const state = typeof activeFilters === 'undefined' ? {} : activeFilters;
-      const options = filters.filter(control => control.value).length +
-        Number(scope?.querySelector('select')?.value === 'passage') +
-        Number(whole?.querySelector('input')?.checked === true);
-      const text = options ? 'Filters (' + options + ')' : 'Filters';
-      if (summary.textContent !== text) summary.textContent = text;
-      const filtered = !!(search.value.trim() || options || state.crossTag || state.verification);
+      const options = showFilters(state);
+      const filtered = !!(search.value.trim() || options);
       if (count && visible && total) {
         const found = value(visible), all = value(total);
         const prefix = filtered || found !== all ? formatter.format(found) + ' of ' : '';
@@ -170,7 +231,29 @@ function setup(api){
  html.aaeFlow .passage-comparison-tray{bottom:auto;top:calc(var(--aae-y,0px) + var(--aae-h,520px) - 12px);transform:translate(-50%,-100%)}
  html.aaeFlow .panel :is(.entry,.entry-header,.results-context){scroll-margin-top:64px}
  `);
- api.command(op=>{
+ // Resolve links from citations against the catalogue itself, including retired IDs.
+ // Repeated resize/visibility handshakes must not reset a reader's current search.
+ let linked = false;
+ document.addEventListener('aae:passages-change',()=>{
+   if (!linked || document.querySelector('#entriesContainer .single-entry-notice')) return;
+   linked = false;
+   parent.postMessage({type:'aae-ecological-clear-passage'},origin);
+ });
+ api.command((op,hash)=>{
+   if (op==='initial' || op==='hash') {
+     const id = new URLSearchParams((hash || '').replace(/^#/,'')).get('passage');
+     if (id && id.length<=200 && (uiEntryById(id) ||
+         Object.prototype.hasOwnProperty.call(DATABASE.redirects || {},id) ||
+         (DATABASE.retired_entries || []).some(item=>item.id===id))) {
+       linked = true;
+       showEntryFromIndexNoHistory(id);
+       api.measure();
+     } else if (op==='hash' && !hash && linked) {
+       linked = false;
+       resetPassageFilters();
+       applyFilters();
+     }
+   }
    if(op==='top'){
      api.jump(0);
      const search = document.querySelector('.panel.active .toolbar input[type=search],.panel.active .toolbar input[type=text]');

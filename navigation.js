@@ -61,6 +61,10 @@
     toggle.setAttribute('aria-controls', more.id);
     toggle.textContent = 'Browse';
     more.before(toggle);
+    // Wix explains the photograph links under About. Keep this help discoverable
+    // in Browse when opening the catalogue in its own window.
+    const hint = document.querySelector('#passagesPanel .photo-help');
+    if (hint && !document.querySelector('.aae-open-window')) more.append(hint);
     const actions = document.createElement('div');
     actions.className = 'aae-reader-actions';
     for (const item of document.querySelectorAll('.view-controls,.fixed-nav')) actions.append(item);
