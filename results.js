@@ -66,7 +66,11 @@
     function resultURL() {
       const view = activeView();
       const url = baseURL(view);
-      if (view === 'species') {
+      if (view === 'works') {
+        const query = document.getElementById('worksSearch')?.value || '';
+        if (readText(query) !== query) return null;
+        if (query) url.searchParams.set('q', query);
+      } else if (view === 'species') {
         const query = document.getElementById('speciesSearch')?.value || '';
         const category = document.getElementById('speciesCategory')?.value || '';
         if (readText(query) !== query) return null;
@@ -179,7 +183,13 @@
         return;
       }
       const view = query.get('view');
-      if (view === 'species') {
+      if (view === 'works' && query.has('q')) {
+        const search = document.getElementById('worksSearch');
+        if (search) {
+          search.value = readText(query.get('q'));
+          search.dispatchEvent(new Event('input', { bubbles:true }));
+        }
+      } else if (view === 'species') {
         showPanelNoHistory('species');
         // The index and its category options are populated by lazy observers.
         queueMicrotask(() => {
